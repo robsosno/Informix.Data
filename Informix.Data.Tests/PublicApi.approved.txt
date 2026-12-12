@@ -471,6 +471,10 @@ sealed class Informix.Data.IfxInfoMessageEventArgs : System.EventArgs []
   String ToString()
   prop IfxErrorCollection Errors get
   prop String Message get
+sealed class Informix.Data.IfxLoadException : Informix.Data.IfxException [ISerializable]
+  prop Int64 Row get
+  prop String Column get
+  prop String Text get
 sealed class Informix.Data.IfxLoggingConfiguration []
   static Void InitializeLogging(ILoggerFactory, Boolean)
 struct Informix.Data.IfxMonthSpan : System.ValueType [IComparable,IComparable`1,IEquatable`1,INullable]
@@ -888,6 +892,17 @@ enum Informix.Data.IfxType
   Char1 = 1001
   IntervalYearMonth = 1400
   IntervalDayFraction = 1499
+static class Informix.Data.IfxUnl []
+  static Int64 Load(IfxConnection, String, String, IReadOnlyList`1, IfxUnlOptions, Encoding)
+  static Int64 Load(IfxConnection, String, TextReader, IReadOnlyList`1, IfxUnlOptions)
+  static Int64 Unload(IfxCommand, String, IfxUnlOptions, Encoding)
+  static Int64 Unload(IfxDataReader, TextWriter, IfxUnlOptions)
+sealed class Informix.Data.IfxUnlOptions []
+  .ctor()
+  prop Action`1 OnBatch get set
+  prop Char Delimiter get set
+  prop IfxTextFormat TextFormat get set
+  prop Int32 BatchSize get set
 sealed class Informix.Data.InformixClientFactory : System.Data.Common.DbProviderFactory []
   DbBatch CreateBatch()
   DbBatchCommand CreateBatchCommand()

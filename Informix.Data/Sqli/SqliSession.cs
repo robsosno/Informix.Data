@@ -100,6 +100,16 @@ internal sealed class SqliSession
     // keeps the connection usable after a server error.
     private IfxException? _pending;
     private List<int>? _batchCounts; // set only while ExecuteBatch collects per-row DONE counts
+    private int _putRowsAcknowledged; // rows of the running PutRows call accepted by its earlier PDUs
+
+    /// <summary>
+    /// After a failed <see cref="ExecuteBatch"/> or <see cref="PutRows"/>: the 0-based index of
+    /// the row the server refused, i.e. how many rows of that call it had accepted before it.
+    /// <see langword="null"/> when the failure was not reported against a row (a lost
+    /// connection, for instance).
+    /// </summary>
+    public int? FailedRowIndex { get; private set; }
+
     private List<IfxError>? _diagnostics; // MI warnings from the round trip being received
 
     /// <summary>
@@ -705,6 +715,7 @@ internal sealed class SqliSession
     {
         using var gate = _link.Gate.EnterScope();
         _batchCounts = new List<int>(rows.Count);
+        FailedRowIndex = null;
         try
         {
             SendStatementId();
@@ -905,6 +916,7 @@ internal sealed class SqliSession
 
         int bufferSize = InsertBufferSize;
         int total = 0;
+        FailedRowIndex = null;
         int i = 0;
         while (i < tuples.Count)
         {
@@ -926,6 +938,7 @@ internal sealed class SqliSession
             _out.WriteInt16((short)(i - start));
             for (int j = start; j < i; j++)
                 _out.WritePadded(tuples[j]);
+            _putRowsAcknowledged = total;
             Flip();
             ReceiveMessage();       // SQ_INSERTDONE + SQ_DONE(#rows) + SQ_COST + EOT
             total += RowsProcessed; // the DONE reports this PUT's row count
@@ -2661,7 +2674,11 @@ internal sealed class SqliSession
                 ReceiveXactStat();
                 return true;
             case SqliMessage.Err:
+                bool firstError = _pending is null;
                 ReceiveError();
+                // In a batch every row before the failing one has already answered with its SQ_DONE.
+                if (firstError && _pending is not null && _batchCounts is not null)
+                    FailedRowIndex = _batchCounts.Count;
                 return true;
             case SqliMessage.Eot:
                 return true;
@@ -2919,6 +2936,7 @@ internal sealed class SqliSession
     private void ReceivePutError()
     {
         RowsProcessed = (int)ReadRowCount();
+        FailedRowIndex = _putRowsAcknowledged + RowsProcessed;
         ReceiveError();
     }
 

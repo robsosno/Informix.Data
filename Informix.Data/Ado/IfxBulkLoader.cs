@@ -125,6 +125,12 @@ public sealed class IfxBulkLoader : IDisposable, ISqliTransactionAwareStatement
     /// <summary>Rows the server has confirmed; trails <see cref="RowsPut"/> by the buffered rows.</summary>
     public long RowsInserted => _rowsInserted;
 
+    /// <summary>
+    /// The 1-based number, in <c>Put</c> order, of the row the server refused when a flush failed; every
+    /// row before it was accepted. <see langword="null"/> when no row was named.
+    /// </summary>
+    internal long? FailedRow { get; private set; }
+
     /// <summary>Rows buffered but not yet sent (always 0 in <see cref="IfxBulkLoaderMode.PlainInserts"/>).</summary>
     public int PendingRows => _useInsertCursor ? (_tupleBuffer?.Count ?? 0) : _buffer.Count;
 
@@ -461,6 +467,7 @@ public sealed class IfxBulkLoader : IDisposable, ISqliTransactionAwareStatement
             }
             catch (IfxException)
             {
+                NoteFailedRow(_tupleBuffer.Count);
                 // A server-side SQ_PUTERR (e.g. a duplicate key) drained cleanly to EOT.
                 // Close the insert cursor now (SQ_ID+SQ_CLOSE) — a WITH HOLD cursor left
                 // open after a PUT error deadlocks the caller's commit/rollback (the server
@@ -481,6 +488,7 @@ public sealed class IfxBulkLoader : IDisposable, ISqliTransactionAwareStatement
 
         int[] counts;
         try { counts = _session!.ExecuteBatch(_buffer); }
+        catch (IfxException) { NoteFailedRow(_buffer.Count); Fault(); throw; }
         catch { Fault(); throw; }
 
         long inserted = 0;
@@ -491,6 +499,10 @@ public sealed class IfxBulkLoader : IDisposable, ISqliTransactionAwareStatement
         _estimatedBytes = 0;
         return inserted;
     }
+
+    // The session knows the row's position in the flushed buffer, which holds the last `buffered` rows Put.
+    private void NoteFailedRow(int buffered) =>
+        FailedRow = _session!.FailedRowIndex is { } index ? _rowsPut - buffered + index + 1 : null;
 
     private SqliBindValue Convert(int column, object? value)
     {

@@ -230,6 +230,8 @@ long inserted = loader.Execute(l =>
   insert-cursor buffers too — a larger value packs more rows per round trip. You don't tune
   this per load. There is no `BatchSize`/`OnBatch` cadence knob — a large load's own `foreach`
   is already the natural place to count rows, exactly as the ESQL/C original does; see below.
+  (`IfxUnl.Load`, which loads an UNLOAD file and so owns the loop, does have one; see
+  [unload-format.md](unload-format.md).)
 
 **Committing periodically — avoiding `-458` "Long transaction aborted".** On a logged
 database, loading a large volume inside one transaction fills the logical logs and the

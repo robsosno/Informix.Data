@@ -22,7 +22,9 @@ internal static class SqliInsertTuple
         if (fields.Count == 0)
             return false;
         foreach (var f in fields)
-            if (!IsFixedWidth(f.SqliTypeCode))
+            // The server leaves a DISTINCT column out of the tuple size it describes for an INSERT (live: IDS 15.0.1.0,
+            // INT + DISTINCT DECIMAL(5,5) + INT is 12 bytes but reported as 8), so the fields' widths cannot be told.
+            if (f.IsDistinct || !IsFixedWidth(f.SqliTypeCode))
                 return false;
         return true;
     }

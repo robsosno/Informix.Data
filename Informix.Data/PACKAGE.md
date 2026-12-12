@@ -39,6 +39,7 @@ while (r.Read())
   day-time `INTERVAL` → `TimeSpan`;
 - JSON and BSON types;
 - `IfxBulkLoader` for fast loading, pipelined `IfxRowBatch` and `DbBatch`;
+- `IfxUnl` for `UNLOAD`/`LOAD` files of any query or table;
 - `IfxDataSource`, `TransactionScope` enlistment (single connection, no XA);
 - Microsoft.Extensions.Logging and OpenTelemetry tracing/metrics;
 - read-only mode, PAM authentication (incl. MFA/OTP handlers) and TLS;

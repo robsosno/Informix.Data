@@ -58,6 +58,8 @@ interoperate. I am a citizen of an EU country.
 - JSON and BSON type support;
 - `IfxBulkLoader` — fast data loading, over the native `PUT` (insert-cursor)
   statement when the columns allow it and a chained bind/execute stream otherwise;
+- `IfxUnl` — `UNLOAD`/`LOAD` of delimited files for any query or table
+  ([docs/unload-format.md](docs/unload-format.md));
 - pipelined batches: `IfxRowBatch` (one statement, many rows) and `IfxBatch`,
   the standard `DbBatch` (many different statements, one flush);
 - `IfxDataSource` — the modern .NET connection-factory model;

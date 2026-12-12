@@ -194,6 +194,26 @@ public class BulkLoaderInsertCursorTests
         Assert.Equal(0, CountPairs(sent, 0x00, 0x11)); // no SQ_PUT frame at all
     }
 
+    [Fact]
+    public void A_distinct_column_falls_back_to_the_bind_engine()
+    {
+        // As IDS 15.0.1.0 describes (INT, DISTINCT DECIMAL(5,5)): the tuple size leaves the distinct column out.
+        byte[] script = SqliStatementKit.Join(
+            SqliStatementKit.DescribeFrame((short)SqliStatementType.Insert, stmtId: 1, tupleSize: 4,
+                new SqliStatementKit.Col("a", (short)SqliTypeCode.Int, 4, 0),
+                new SqliStatementKit.Col("p", (short)((short)IfxTypeFlags.Distinct | (short)SqliTypeCode.Decimal),
+                    (5 << 8) | 5, 4, ExtOwner: "root", ExtName: "percent")),
+            SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame(),
+            SqliStatementKit.DoneFrame(rows: 1), SqliStatementKit.EotFrame() /*batch*/, Eot() /*release*/);
+        using var cn = SqliStatementKit.OpenConnection(script, out _);
+        using var loader = cn.CreateBulkLoader("insert into t values (?, ?)");
+        loader.DefineParameters(IfxType.Integer, IfxType.Decimal);
+        loader.Open();
+        Assert.False(cn.SqliSession!.InsertCursorOpen);
+        loader.Put(1, 0.065m);
+        Assert.Equal(1, loader.Complete());
+    }
+
     // ---- insert-buffer sizing (FET_BUF_SIZE applies to insert cursors, as in ESQL/C) ----
 
     // Drives SqliSession.PutRows directly (prepare + open + put) so the PDU chunking is

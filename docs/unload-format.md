@@ -1,11 +1,81 @@
-# Values as text — UNLOAD files and `IfxTextConvert`
+# Values as text — UNLOAD files, `IfxUnl` and `IfxTextConvert`
+
+## Whole files: `IfxUnl`
+
+`IfxUnl` unloads any query and loads any table; the columns' types decide how each field is
+converted, so there is no schema to describe.
+
+```csharp
+using var cmd = new IfxCommand("SELECT * FROM orders", cn);
+IfxUnl.Unload(cmd, "orders.unl");
+IfxUnl.Load(cn, "orders_copy", "orders.unl");
+```
+
+`Unload` also takes an open `IfxDataReader` and a `TextWriter`, `Load` a `TextReader`. The table and
+column names given to `Load` become part of the SQL text: never take them from untrusted input.
+`IfxUnlOptions` sets the delimiter and the `IfxTextFormat`; the encoding belongs to the writer or
+reader, or to the `encoding` parameter of the methods that open the file (UTF-8 by default).
+
+| In the file | Meaning |
+| ----------- | ------- |
+| `\|\|` | SQL NULL |
+| `\|\ \|` (backslash, blank) | an empty string |
+| `\` before the delimiter, a backslash or a newline | that character, as data |
+
+CHAR values lose their padding, VARCHAR values keep their blanks. Character, numeric, DATE, DATETIME,
+INTERVAL and BOOLEAN columns are supported; any other type (TEXT, BYTE, smart large objects, JSON,
+BSON, ROW, collections) raises `NotSupportedException` before the first row. A DECIMAL outside the
+CLR `decimal` range raises `OverflowException`, and a character value longer than a CHAR or VARCHAR
+column is an error rather than being cut.
+
+### Large files: `OnBatch`
+
+Both directions stream, so memory is not a concern; one long transaction is (`-458`). `Load` never
+begins or ends a transaction. Begin one, and commit it in the callback, which runs after every
+`BatchSize` rows, once the server has accepted them:
+
+```csharp
+var tx = cn.BeginTransaction();
+try
+{
+    IfxUnl.Load(cn, "sales", "sales.unl", options: new IfxUnlOptions
+    {
+        BatchSize = 50_000,
+        OnBatch = rows =>
+        {
+            tx.Commit();
+            tx = cn.BeginTransaction();
+            Console.WriteLine($"{rows:N0} rows");
+        },
+    });
+    tx.Commit();            // the incomplete last batch
+}
+finally { tx.Dispose(); }   // after an error: rolls back the current batch
+```
+
+Without a transaction, on a logged database, rows are committed as they are sent. An exception
+thrown by the callback stops the operation. During an unload do not commit on the same connection
+unless the command has `HoldCursor` set: the commit closes the cursor being read.
+
+### Errors: `IfxLoadException`
+
+A failed load throws `IfxLoadException`, an `IfxException` with the SQLCODE and ISAM code of the
+original error (also its `InnerException`) and:
+
+* `Row` — the 1-based record that failed, for a bad field as well as for an error the server raised:
+  a duplicate key, a locked row. Every record before it was accepted. It is **0** when there is no
+  such record: the whole table is locked (ISAM -113) or missing, or the connection was lost.
+* `Column` and `Text` — the field that could not be converted; `null` for a server error.
+
+After a rollback, resume after the last batch that was committed, not at `Row`. Records are counted, not
+lines: a text field may contain newlines, and empty lines are skipped.
+
+## Single values: `IfxTextConvert`
 
 An Informix UNLOAD file (`.unl`) is one line per row, one field per column, each value written
 the way the server writes it: a DATE in the `DBDATE` format, a DECIMAL with the locale's
 separators, a DATETIME in the ANSI form its qualifier selects. `IfxTextConvert` does that
-per-value conversion in both directions, so a caller who knows a table's columns can write the
-row loop — the part that is easy once the values behave, and impossible to make generic without
-knowing the schema.
+per-value conversion in both directions, for a program that writes its own row loop.
 
 ```csharp
 using Informix.Data;
@@ -40,7 +110,7 @@ that family — down to the formats, the environment variables and the error cod
 code writes loads with `dbload`/`LOAD` and a file those produce reads back here. That also makes
 the class the drop-in replacement when porting ESQL/C code that calls those functions directly.
 
-## What maps to what
+### What maps to what
 
 | Client library function          | Managed API |
 | -------------------------------- | ----------- |
@@ -74,7 +144,7 @@ Errors keep the C codes: `Parse…`/`Format…` throw `IfxException` with `IfxSq
 `-1213`, `-1205`, `-1262` and so on, and every one has a `Try…` overload that returns `false` —
 handy when a bad line in a load file should be reported and skipped rather than thrown.
 
-## Formats and environment
+### Formats and environment
 
 An `IfxTextFormat` carries the same settings Informix reads from the environment. **The process
 environment is never consulted implicitly**: a call that is given no format uses
@@ -108,7 +178,7 @@ locale; this provider has no GLS locale files, so they default to `.` and `,`) a
 `ReferenceDate`, the "today" that `DBCENTURY`'s `P`/`F`/`C` rules measure against — which is also
 how the unit tests keep two-digit years from drifting with the calendar.
 
-### The machine's regional settings are not consulted
+#### The machine's regional settings are not consulted
 
 Nothing here reads the operating system's regional settings, `CultureInfo.CurrentCulture` or
 `CLIENT_LOCALE`. With no Informix variable set the format is `MDY4/` with `.` and `,` whatever
@@ -138,7 +208,7 @@ The strftime subset understood in `GL_DATE`/`GL_DATETIME` is
 `%d %e %m %y %Y %b %h %B %a %A %j %H %I %M %S %p %T %R %F %n %t %%`; anything else is copied
 through. As in the C library, `%Y` is a full year, so `DBCENTURY` never applies to it.
 
-## Fidelity
+### Fidelity
 
 The formats, environment handling and error codes were read out of the shipping client library
 (`isqlt15a.dll`, Client SDK 4.50) and then checked against it. `tools/TextConvertProbe` calls

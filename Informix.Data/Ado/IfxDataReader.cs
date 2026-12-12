@@ -56,6 +56,11 @@ public sealed class IfxDataReader : DbDataReader, IDbColumnSchemaGenerator
         _nextCursor = nextCursor;
     }
 
+    /// <summary>The wire metadata of the current result set, for <see cref="IfxUnl"/>.</summary>
+    internal IReadOnlyList<IfxColumnMetadata> ColumnMetadata => Open(nameof(IfxUnl.Unload)).Columns;
+
+    internal IfxConnection? Connection => _connection;
+
     private IfxColumnMetadata Column(int ordinal, [CallerMemberName] string? member = null) => Cursor(ordinal, member).Columns[ordinal];
 
     // Every member that reads data or metadata goes through one of these two, so a closed reader, a

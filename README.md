@@ -136,7 +136,7 @@ offline. Anything that needs a live server lives in the demo programs instead.
 dotnet pack Informix.Data/Informix.Data.csproj -c Release
 ```
 
-`Informix.demo/Informix.demo.sln` builds the driver together with every demo program; it
+`Informix.demo/Informix.demo.slnx` builds the driver together with every demo program; it
 does not include the test project.
 
 ## License

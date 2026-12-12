@@ -12,7 +12,7 @@ Informix.demo/
 ├── Demo.Common/        console helpers + connection string handling (knows no driver)
 ├── Demo.Native/        UNLOAD writer for 02-native (uses the driver)
 ├── Demo.Bootstrap/     registers the Informix provider; the only driver reference of 03-abstraction
-└── Informix.demo.sln
+└── Informix.demo.slnx
 ```
 
 ## Run them
@@ -33,7 +33,7 @@ dotnet run --project Informix.demo/02-native/Unload
 dotnet run --project Informix.demo/03-abstraction/GenericBatch
 ```
 
-`Informix.demo.sln` builds everything. Files the programs write (UNL files, copied pictures) go to
+`Informix.demo.slnx` builds everything. Files the programs write (UNL files, copied pictures) go to
 `<temp>/informix-demo/<program>`. Programs that change data do it in temporary tables, or in a
 transaction that is rolled back, so they can be run again and again; the database stays as loaded.
 

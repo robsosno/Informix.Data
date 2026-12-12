@@ -27,7 +27,7 @@ public static class DemoEnv
     public const string DefaultDatabase = "superstore_demo2";
 
     private const string FileName = ".env";
-    private const string RootMarker = "Informix.demo.sln";
+    private const string RootMarker = "Informix.demo.slnx";
 
     private static readonly Lazy<List<Dictionary<string, string>>> Files = new(LoadFiles);
 
@@ -76,7 +76,7 @@ public static class DemoEnv
         return dir;
     }
 
-    // Every .env from the program's folder up to and including the one next to Informix.demo.sln,
+    // Every .env from the program's folder up to and including the one next to Informix.demo.slnx,
     // nearest first. The program's folder is found from the build output (bin/Debug/net10.0/), so
     // it does not matter where `dotnet run` was started.
     private static List<Dictionary<string, string>> LoadFiles()

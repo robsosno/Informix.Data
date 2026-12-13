@@ -176,7 +176,8 @@ internal sealed class IfxConnectionPool
     }
 
     /// <summary>Returns a clean connection to the idle set (or disposes it when the pool has
-    /// been cleared, it has aged out, or its socket died). Always releases the checkout slot.</summary>
+    /// been cleared, it has aged out, its socket died, or it is still inside a transaction).
+    /// Always releases the checkout slot.</summary>
     public void Return(PooledSession pooled)
     {
         string? retireReason =
@@ -184,6 +185,7 @@ internal sealed class IfxConnectionPool
             : pooled.Generation != Volatile.Read(ref _generation) ? "pool-clear"
             : pooled.IsExpired(_lifetimeSeconds) ? "lifetime"
             : !pooled.Asf.IsSocketConnected() ? "dead socket"
+            : pooled.Sqli.Link.InServerTransaction ? "open transaction" // closing it makes the server roll back
             : null;
 
         if (retireReason is null)

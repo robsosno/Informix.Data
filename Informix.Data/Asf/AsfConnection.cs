@@ -67,6 +67,9 @@ internal sealed class AsfConnection : IDisposable
 
     public bool IsConnected => _connected;
 
+    // How long DisconnectOrderly waits for the server's answer to SQ_EXIT.
+    private const int ExitTimeoutMilliseconds = 5000;
+
     // Set once a cancel byte went out. Such a connection may still have a statement in flight, so the pool
     // discards it instead of reusing it.
     private volatile bool _oobSent;
@@ -140,9 +143,7 @@ internal sealed class AsfConnection : IDisposable
         catch (IOException e)
         {
             Dispose();
-            throw new IfxException(
-                $"Lost connection to Informix server '{_settings.ServerName}' during the handshake (-908).",
-                -908, inner: e);
+            throw HandshakeFailure(e);
         }
         // Exception filter used for its side effect: Cleanup() disposes the connection and returns false, so the
         // original exception propagates unchanged (with its stack) after the cleanup.
@@ -195,6 +196,8 @@ internal sealed class AsfConnection : IDisposable
                     network.ReadTimeout = _settings.SocketTimeoutSeconds * 1000;
                     network.WriteTimeout = _settings.SocketTimeoutSeconds * 1000;
                 }
+
+                LimitReceive(client, _settings.LoginTimeoutSeconds * 1000);
 
                 // TLS: an Informix onsocssl listener speaks implicit TLS — the handshake
                 // runs right after connect, before any SQLI byte. Wrap the socket in an
@@ -308,6 +311,21 @@ internal sealed class AsfConnection : IDisposable
             _tcpClient.Client.ReceiveTimeout = milliseconds;
     }
 
+    // Bounds a single receive at the given time, unless the configured socket timeout is already shorter.
+    private void LimitReceive(TcpClient? client, int milliseconds)
+    {
+        int configured = _settings.SocketTimeoutSeconds * 1000;
+        if (client is not null && milliseconds > 0 && (configured == 0 || milliseconds < configured))
+            client.Client.ReceiveTimeout = milliseconds;
+    }
+
+    /// <summary>The error for a connection lost, or a login timeout expired, before the session was up.</summary>
+    internal IfxException HandshakeFailure(IOException e) => new(
+        e.InnerException is SocketException { SocketErrorCode: SocketError.TimedOut }
+            ? $"Informix server '{_settings.ServerName}' did not answer in time during the login (-908)."
+            : $"Lost connection to Informix server '{_settings.ServerName}' during the handshake (-908).",
+        -908, inner: e);
+
     /// <summary>Restores the socket receive timeout to the configured value (0 = infinite).</summary>
     public void RestoreReceiveTimeout()
     {
@@ -338,6 +356,7 @@ internal sealed class AsfConnection : IDisposable
             throw new IfxException("Failed to send SQ_EXIT (-908).", -908, inner: e);
         }
 
+        LimitReceive(_tcpClient, ExitTimeoutMilliseconds);
         try
         {
             short lastMessage = _reader.ReadInt16();
@@ -351,7 +370,7 @@ internal sealed class AsfConnection : IDisposable
             if (lastMessage != (short)SqliMessage.Exit && lastMessage != (short)SqliMessage.Eot)
                 throw new IfxException($"Unexpected reply {lastMessage} to SQ_EXIT (-408).", -408);
         }
-        // The server may close the socket without acknowledging; at this point that is not an error.
+        // The server may close the socket without acknowledging, or not answer in time; at this point that is not an error.
         catch (Exception e) when (e is IOException or EndOfStreamException)
         {
 
@@ -377,6 +396,16 @@ internal sealed class AsfConnection : IDisposable
         {
             Dispose();
         }
+    }
+
+    /// <summary>
+    /// Closes the socket at once, without sending what is still buffered: the conversation is out of step
+    /// and can serve no further request.
+    /// </summary>
+    internal void Abort()
+    {
+        _writeStream = null;
+        Dispose();
     }
 
     // Flush the write buffer and release the transport and socket; every step is best effort so cleanup never throws.

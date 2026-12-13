@@ -106,6 +106,12 @@ internal sealed class SqliLink(AsfConnection asf)
     /// <summary>The SQLI-level server version string (distinct from the ASF handshake version).</summary>
     public string ServerVersion { get; set; } = "";
 
+    /// <summary>
+    /// Whether the server's last SQ_XACTSTAT said a transaction is open. Unlike the connection's own
+    /// <see cref="IfxTransaction"/> this also covers one begun by SQL text or inside an SPL routine.
+    /// </summary>
+    public bool InServerTransaction { get; set; }
+
     // ---- connection-wide tuning knobs (IfxSqliConnect.fetchBufSize / optofc / …) ----
     public int ConnectionFetchBufferSize { get; set; }
     public bool Optofc { get; set; }
@@ -119,6 +125,12 @@ internal sealed class SqliLink(AsfConnection asf)
     /// it can run — see <see cref="SqliSession.Prepare"/>.
     /// </summary>
     public bool SelectOnly { get; set; }
+
+    /// <summary>
+    /// Whether the server may read and write files of this process (<see cref="SqliClientFile"/>). <see cref="SelectOnly"/>
+    /// turns it off too, because <c>SELECT LOTOFILE(...)</c> writes a file.
+    /// </summary>
+    public bool ClientFileAccess { get; set; } = true;
 
     // ---- shared caches (server-side resources scoped to the connection, not a statement) ----
     private SqliStatementCache? _statementCache;

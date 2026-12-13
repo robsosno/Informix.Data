@@ -856,6 +856,25 @@ metrics of §4.7. The demo programs `NamedParameters`, `Unload`, `Cursors`, `Gen
 
 ---
 
+### 4.20 Files on the client — `LOTOFILE`, `FILETOBLOB`, `FILETOCLOB` with `'client'`
+
+```csharp
+cmd.CommandText = @"INSERT INTO docs VALUES (1, FILETOCLOB('C:\data\in.txt', 'client'))";
+cmd.CommandText = @"SELECT LOTOFILE(body, 'C:\data\out.txt', 'client') FROM docs"; // returns the file name
+```
+
+The path is one of the machine the program runs on; a relative one starts at its current directory.
+
+* `LOTOFILE` adds a unique suffix to the name; end the name with `!` to have it taken as it is. An existing
+  file is never overwritten (-17).
+* The bytes are copied unchanged: a `CLOB` file must be in the code set of the database.
+* A file that cannot be opened fails the statement with the negated errno (-2 not found, -13 access denied,
+  -17 exists), and the exception says which file and why. The connection stays usable.
+* A file to read can have up to 2 GB.
+* In a batch such a statement costs its own round trip. One inside an SPL routine cannot be recognised from
+  the statement text: in a batch or with `ExecuteScalar` it may fail with -408 and break the connection.
+* `Client File Access=false` turns all this off; so does `Select Only`.
+
 ## 5. Quick reference — old knob → new home
 
 | What you did before | Now |

@@ -20,8 +20,8 @@ internal readonly struct SqliChainStep
 {
     public required SqliChainStepKind Kind { get; init; }
 
-    /// <summary>The statement text — <see cref="SqliChainStepKind.Immediate"/> only.</summary>
-    public string? Sql { get; init; }
+    /// <summary>The statement text.</summary>
+    public required string Sql { get; init; }
 
     /// <summary>The already-prepared statement id to target — <see cref="SqliChainStepKind.Execute"/> only.</summary>
     public short StatementId { get; init; }

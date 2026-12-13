@@ -52,7 +52,7 @@ internal sealed class AsfConnectionSettings
     /// <summary>Connect retries after a failure (<c>INFORMIXCONRETRY</c>).</summary>
     public int RetryCount { get; init; }
 
-    /// <summary>Seconds allowed for the TCP connect; 0 = system default (<c>LOGINTIMEOUT</c>).</summary>
+    /// <summary>Seconds allowed for the TCP connect and for each server answer during the login; 0 = no limit (<c>LOGINTIMEOUT</c>).</summary>
     public int LoginTimeoutSeconds { get; init; }
 
     /// <summary>Socket read timeout in seconds; 0 = infinite (<c>IFX_SOC_TIMEOUT</c>).</summary>

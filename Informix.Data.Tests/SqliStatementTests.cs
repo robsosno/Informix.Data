@@ -485,6 +485,31 @@ public class SqliQueryExecutionTests
         Assert.Equal(42, cmd.ExecuteScalar());
     }
 
+    [Theory]
+    [InlineData(new byte[] { 3, 97, 98, 99, 0 }, "1 byte(s) are left")] // longer than its columns
+    [InlineData(new byte[] { 9, 97, 98, 99 }, "'v' (VarChar) does not fit")] // the length runs past the row
+    public void Row_that_does_not_match_its_columns_is_an_error(byte[] row, string expected)
+    {
+        byte[] script = SqliStatementKit.Join(
+            SqliStatementKit.DescribeFrame(
+                (short)SqliStatementType.Select, stmtId: 2, tupleSize: 21,
+                new SqliStatementKit.Col("v", (short)SqliTypeCode.VarChar, 20, 0)),
+            SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame(),
+            SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame(),
+            SqliStatementKit.TupleFrame(row), SqliStatementKit.TupleFrame([1, (byte)'x']),
+            SqliStatementKit.CloseFrame(), SqliStatementKit.EotFrame(),
+            SqliStatementKit.EotFrame());
+
+        using var cn = SqliStatementKit.OpenConnection(script, out _);
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "select v from t";
+        using var reader = cmd.ExecuteReader();
+
+        var ex = Assert.Throws<IfxException>(() => reader.Read());
+        Assert.Equal(-408, ex.IfxSqlCode);
+        Assert.Contains(expected, ex.Message);
+    }
+
     [Fact]
     public void Varchar_rows_are_walked_per_row()
     {

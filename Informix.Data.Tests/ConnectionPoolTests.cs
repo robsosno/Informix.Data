@@ -165,6 +165,72 @@ public class ConnectionPoolTests
         Assert.Contains("00-14-00-00-00-0C", hex); // SQ_RBWORK + savepoint word 0 + EOT
     }
 
+    private static byte[] XactStatFrame(byte newState) =>
+        [0, (byte)SqliMessage.XactStat, 0, (byte)(1 - newState), 0, newState, 0, (byte)(1 - newState)];
+
+    private static void Execute(IfxConnection cn, string sql)
+    {
+        using var command = cn.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public void Connection_left_in_a_transaction_begun_by_sql_text_is_not_reused()
+    {
+        var calls = new StrongBox<int>(0);
+        byte[] script = SqliStatementKit.Join(BringUpScript(),
+            XactStatFrame(1), SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame());
+
+        using var cn = Conn(UniqueCs("texttxn"), script, calls);
+        cn.Open();
+        Execute(cn, "BEGIN WORK");
+        cn.Close();
+        cn.Open();
+
+        Assert.Equal(2, calls.Value);
+    }
+
+    [Fact]
+    public void Connection_whose_sql_text_transaction_was_committed_is_reused()
+    {
+        var calls = new StrongBox<int>(0);
+        byte[] script = SqliStatementKit.Join(BringUpScript(),
+            XactStatFrame(1), SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame(),
+            XactStatFrame(0), SqliStatementKit.DoneFrame(), SqliStatementKit.EotFrame());
+
+        using var cn = Conn(UniqueCs("textcommit"), script, calls);
+        cn.Open();
+        Execute(cn, "BEGIN WORK");
+        Execute(cn, "COMMIT WORK");
+        cn.Close();
+        cn.Open();
+
+        Assert.Equal(1, calls.Value);
+    }
+
+    [Fact]
+    public void Connection_with_a_partly_read_reply_is_broken_and_not_reused()
+    {
+        var calls = new StrongBox<int>(0);
+        // An unknown message, then what must not be taken for the reply to the next statement.
+        byte[] script = SqliStatementKit.Join(BringUpScript(),
+            [0, 98], SqliStatementKit.DoneFrame(rows: 7), SqliStatementKit.EotFrame());
+
+        using var cn = Conn(UniqueCs("broken"), script, calls);
+        cn.Open();
+        Assert.Throws<IfxException>(() => Execute(cn, "UPDATE t SET a = 1"));
+        Assert.Equal(ConnectionState.Broken, cn.State);
+        Assert.Throws<InvalidOperationException>(() => Execute(cn, "UPDATE t SET a = 2"));
+        Assert.Throws<InvalidOperationException>(() => cn.BeginTransaction());
+        cn.Close();
+        Assert.Equal(ConnectionState.Closed, cn.State);
+        cn.Open();
+
+        Assert.Equal(ConnectionState.Open, cn.State);
+        Assert.Equal(2, calls.Value);
+    }
+
     [Fact]
     public void Concurrent_open_close_stays_within_max_pool_size()
     {

@@ -127,6 +127,7 @@ internal sealed class SqliTupleBuffer
     /// Computes offset and length of every field of the current row. Widths: VARCHAR is a length byte + data (or its
     /// declared maximum when the server does not send actual lengths); LVARCHAR/LOB/JSON/BSON/UDT/BOOL are
     /// [flag:1][len:int32][data]; ROW/collections are [len:int32][data] without a flag byte; everything else is fixed.
+    /// The fields must fill the row exactly: otherwise a width was misread, and the columns after it would be garbage.
     /// </summary>
     internal void Walk(IReadOnlyList<IfxColumnMetadata> columns, SqliCapabilities caps)
     {
@@ -136,12 +137,13 @@ internal sealed class SqliTupleBuffer
             _walkLengths = new int[columns.Count];
         }
         int pos = _rowOffsets[_curRow];
+        int end = _rowOffsets[_curRow + 1];
         for (int i = 0; i < columns.Count; i++)
         {
             var col = columns[i];
             int len;
             if (col.SqliTypeCode is SqliTypeCode.VarChar or SqliTypeCode.NVarChar)
-                len = caps.IsVarcharVarLenSupported ? 1 + _tuple[pos] : col.ByteLength + 1;
+                len = !caps.IsVarcharVarLenSupported ? col.ByteLength + 1 : pos < end ? 1 + _tuple[pos] : 1;
             else if (col.SqliTypeCode is SqliTypeCode.LVarChar or SqliTypeCode.Clob or SqliTypeCode.Blob
                 or SqliTypeCode.Json or SqliTypeCode.Bson or SqliTypeCode.UdtVar or SqliTypeCode.UdtFixed
                 or SqliTypeCode.Bool)
@@ -149,20 +151,28 @@ internal sealed class SqliTupleBuffer
                 // (A smart large object's data is its 72-byte locator; JSON/BSON and the
                 // opaque UDTs carry their actual inline payload; NULL is flag 1 + len 0
                 // in every case.)
-                len = 5 + IfxWireConverter.ReadInt32(_tuple.AsSpan(pos + 1, 4));
+                len = 5 + (end - pos >= 5 ? IfxWireConverter.ReadInt32(_tuple.AsSpan(pos + 1, 4)) : 0);
             else if (col.SqliTypeCode is SqliTypeCode.Row or SqliTypeCode.Set or SqliTypeCode.MultiSet or SqliTypeCode.List
                 or SqliTypeCode.Collection)
                 // ROW/collection fields are framed [length:int32][data] (no flag byte);
                 // the data is a self-describing complex value. Footprint = 4 + length.
                 // (IfxTypes.isComplexType — ROW and the collections only.)
-                len = 4 + IfxWireConverter.ReadInt32(_tuple.AsSpan(pos, 4));
+                len = 4 + (end - pos >= 4 ? IfxWireConverter.ReadInt32(_tuple.AsSpan(pos, 4)) : 0);
             else
                 len = col.ByteLength;
+            // Also catches a length field that is missing (len is then its own size), negative or too large.
+            if (len < 0 || len > end - pos)
+                throw RowMismatch($"column '{col.Name}' ({col.SqliTypeCode}) does not fit in the row");
             _walkOffsets[i] = pos;
             _walkLengths[i] = len;
             pos += len;
         }
+        if (pos != end)
+            throw RowMismatch($"{end - pos} byte(s) are left after the last column");
     }
+
+    private static IfxException RowMismatch(string detail) =>
+        new($"The row received does not match the described columns: {detail} (-408).", -408);
 
     /// <summary>The byte offset of column <paramref name="ordinal"/> within the current
     /// row — the walked layout for a variable-width row, otherwise the described fixed

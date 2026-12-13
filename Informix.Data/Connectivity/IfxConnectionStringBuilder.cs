@@ -67,6 +67,7 @@ public sealed class IfxConnectionStringBuilder : DbConnectionStringBuilder
     internal const string KeyLargeRowFormats = "Large Row Formats";
     internal const string KeyPreparedStatementCacheSize = "Prepared Statement Cache Size";
     internal const string KeySelectOnly = "Select Only";
+    internal const string KeyClientFileAccess = "Client File Access";
     internal const string KeyReadOnly = "Read Only";
 
     // Session environment sent to the server in the handshake (see the per-property docs). Each
@@ -327,6 +328,18 @@ public sealed class IfxConnectionStringBuilder : DbConnectionStringBuilder
     {
         get => GetBool(KeySelectOnly);
         set => this[KeySelectOnly] = value;
+    }
+
+    /// <summary>
+    /// Whether <c>LOTOFILE</c>, <c>FILETOBLOB</c> and <c>FILETOCLOB</c> with the <c>'client'</c> option may write and
+    /// read files on this machine, with the rights of this process. On by default, as in IBM's drivers. The file name
+    /// comes from the server, so turn it off when SQL text can come from users or the server is not trusted.
+    /// <see cref="SelectOnly"/> turns it off too.
+    /// </summary>
+    public bool ClientFileAccess
+    {
+        get => GetBool(KeyClientFileAccess, defaultValue: true);
+        set => this[KeyClientFileAccess] = value;
     }
 
     /// <summary>

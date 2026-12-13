@@ -348,7 +348,8 @@ public sealed class IfxConnection : DbConnection, ICloneable
         }
     }
 
-    public override ConnectionState State => _state;
+    public override ConnectionState State =>
+        _state == ConnectionState.Open && _asf is { IsConnected: false } ? ConnectionState.Broken : _state;
 
     public override int ConnectionTimeout => _settings.LoginTimeout;
 
@@ -395,7 +396,7 @@ public sealed class IfxConnection : DbConnection, ICloneable
     // read-only mode are applied after SQ_BEGIN so that they last only until the transaction ends.
     private IfxTransaction BeginTransactionCore(IsolationLevel isolationLevel, bool isReadOnly)
     {
-        if (_state != ConnectionState.Open)
+        if (State != ConnectionState.Open)
             throw new InvalidOperationException("The connection must be open to begin a transaction.");
         if (_activeTransaction is not null)
             throw new InvalidOperationException("An Informix connection supports a single active transaction at a time.");
@@ -577,7 +578,7 @@ public sealed class IfxConnection : DbConnection, ICloneable
     /// </summary>
     public override void EnlistTransaction(System.Transactions.Transaction? transaction)
     {
-        if (_state != ConnectionState.Open)
+        if (State != ConnectionState.Open)
             throw new InvalidOperationException("The connection must be open to enlist in a transaction.");
         if (_activeTransaction is not null)
             throw new InvalidOperationException(
@@ -797,6 +798,7 @@ public sealed class IfxConnection : DbConnection, ICloneable
     /// Releases the physical connection. A connection that is enlisted in a still-live System.Transactions transaction is handed off
     /// to the enlistment and goes back to the pool only when the transaction ends. Otherwise: leftover statements are released; a connection
     /// that was interrupted or still has an open cursor is discarded; an open local transaction is rolled back; then it returns to the pool.
+    /// A transaction begun by SQL text or in an SPL routine closes the physical connection instead.
     /// </summary>
     public override void Close()
     {
@@ -935,6 +937,7 @@ public sealed class IfxConnection : DbConnection, ICloneable
         bool largeRowFormats = _settings.LargeRowFormats;
         int preparedStatementCacheSize = _settings.PreparedStatementCacheSize;
         bool selectOnly = _settings.SelectOnly;
+        bool clientFileAccess = _settings.ClientFileAccess;
         var authentication = endpoint.Authentication;
         string userId = _settings.UserId;
         string password = _settings.Password;
@@ -965,6 +968,7 @@ public sealed class IfxConnection : DbConnection, ICloneable
                     PreparedStatementCacheSize = preparedStatementCacheSize,
                     SelectOnly = selectOnly,
                 };
+                sqli.Link.ClientFileAccess = clientFileAccess;
                 // Bring the SQLI session up in the server-required order: SQ_PROTOCOLS,
                 // then PAM authentication on PAM ports, then SQ_VERSION.
                 IIfxPamHandler? handler = authentication == IfxAuthentication.Pam
@@ -972,7 +976,15 @@ public sealed class IfxConnection : DbConnection, ICloneable
                         userId.Length > 0 ? userId : null,
                         password.Length > 0 ? password : null)
                     : null;
-                sqli.BringUp(handler);
+                try
+                {
+                    sqli.BringUp(handler);
+                }
+                catch (IOException e)
+                {
+                    throw asf.HandshakeFailure(e);
+                }
+                asf.RestoreReceiveTimeout(); // the login timeout ends here
                 // Run any per-physical initialization SQL (SET LOCK MODE / ISOLATION / PDQ)
                 // on the fresh, fully brought-up connection before it is handed out.
                 if (initSql is { Count: > 0 })

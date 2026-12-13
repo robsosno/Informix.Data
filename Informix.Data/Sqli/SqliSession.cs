@@ -22,6 +22,9 @@ internal sealed class SqliSession
     private readonly AsfConnection _asf;
     private readonly IfxWireReader _in;
     private readonly IfxWireWriter _out;
+    private SqliClientFile? _clientFile; // created when the server first asks for a client file
+    private bool _usesClientFile; // of the current statement, see SqliClientFile.IsUsedBy
+    private bool _requestContinues; // the request being answered holds more than the statement that runs now
     private readonly SqliTimeoutTimer _timeoutTimer;
 
     /// <summary>
@@ -619,6 +622,7 @@ internal sealed class SqliSession
         _out.WriteInt16((short)SqliMessage.WantDone);
         Flip();
         ReceiveMessage();
+        _usesClientFile = SqliClientFile.IsUsedBy(commandText);
         if (SelectOnly && StatementType != (short)SqliStatementType.Select)
             ThrowSelectOnlyViolation();
         return CurrentHandle(parameterCount);
@@ -663,6 +667,7 @@ internal sealed class SqliSession
         RowNeedsWalk = _rowNeedsWalk,
         RowHasUnsupported = _rowHasUnsupported,
         ParameterCount = parameterCount,
+        UsesClientFile = _usesClientFile,
     };
 
     /// <summary>
@@ -684,6 +689,7 @@ internal sealed class SqliSession
         TupleSize = handle.TupleSize;
         _rowNeedsWalk = handle.RowNeedsWalk;
         _rowHasUnsupported = handle.RowHasUnsupported;
+        _usesClientFile = handle.UsesClientFile;
         _columns.Clear();
         _columns.AddRange(handle.Columns);
     }
@@ -719,21 +725,30 @@ internal sealed class SqliSession
         try
         {
             SendStatementId();
+            int chained = 0;
             foreach (var row in rows)
             {
+                // The driver flushes and restarts the frame once it has exceeded 32 KB. A statement that uses
+                // a client file goes alone: the server would take the next one for the answer about the file.
+                if (chained > 0 && (_usesClientFile || _out.BytesSentSinceLastEot >= 32000))
+                {
+                    Exchange();
+                    SendStatementId();
+                }
                 if (row.Count > 0)
                     SendBind(row);
                 _out.WriteInt16((short)SqliMessage.Execute);
-                // The driver flushes and restarts the frame before it would exceed 32 KB.
-                if (_out.BytesSentSinceLastEot >= 32000)
-                {
-                    Flip();
-                    ReceiveMessage();
-                    SendStatementId();
-                }
+                chained++;
             }
-            Flip();
-            ReceiveMessage();
+            Exchange();
+
+            void Exchange()
+            {
+                Flip();
+                _requestContinues = chained > 1;
+                chained = 0;
+                ReceiveMessage();
+            }
             return [.. _batchCounts];
         }
         finally
@@ -791,7 +806,8 @@ internal sealed class SqliSession
                 WriteChainStep(steps[i]);
                 i++;
             }
-            while (i < steps.Count && _out.BytesSentSinceLastEot < 32000);
+            while (i < steps.Count && _out.BytesSentSinceLastEot < 32000
+                   && !SqliClientFile.IsUsedBy(steps[i - 1].Sql)); // the server would take what follows for its answer
             Flip();
 
             // Read every reply message for this PDU up to its closing EOT, attributing
@@ -803,10 +819,9 @@ internal sealed class SqliSession
             // arrives. Getting this wrong desyncs every read for the rest of the
             // connection, not just this call.
             int j = segmentStart;
-            while (true)
+            _requestContinues = j < i - 1;
+            ReceiveReply(msg =>
             {
-                var msg = (SqliMessage)_in.ReadInt16();
-                bool keepGoing = Dispatch(msg);
                 // Remember only the first error and the step it belongs to.
                 if (_pending is not null && error is null)
                 {
@@ -834,10 +849,9 @@ internal sealed class SqliSession
                         ResetInsertedSerials();
                     }
                     j++;
+                    _requestContinues = j < i - 1;
                 }
-                if (!keepGoing || msg == SqliMessage.Eot)
-                    break;
-            }
+            });
         }
 
         DeactivateCurrent(); // no single statement is "current" after a heterogeneous chain
@@ -851,7 +865,7 @@ internal sealed class SqliSession
         {
             _out.WriteInt16((short)SqliMessage.Command);
             _out.WriteInt16(0); // number of inline values
-            WriteStatementText(step.Sql!);
+            WriteStatementText(step.Sql);
             _out.WriteInt16((short)SqliMessage.NDescribe);
             _out.WriteInt16((short)SqliMessage.Execute);
             _out.WriteInt16((short)SqliMessage.Release);
@@ -1042,7 +1056,7 @@ internal sealed class SqliSession
         // terminated by one SQ_EOT — exactly how SQ_OPEN and SQ_NFETCH already share a
         // PDU here — so the close costs no round trip of its own and CloseCursor() has
         // nothing left to send when the reader is disposed.
-        bool closeWithFetch = singleRow && !RowHasDeferredData;
+        bool closeWithFetch = singleRow && !RowHasDeferredData && !_usesClientFile;
         if (closeWithFetch)
         {
             SendStatementId();
@@ -1050,6 +1064,7 @@ internal sealed class SqliSession
         }
 
         Flip();
+        _requestContinues = closeWithFetch;
         ReceiveMessage();
         if (closeWithFetch)
         {
@@ -2589,8 +2604,18 @@ internal sealed class SqliSession
     /// <summary>Terminates the outbound request with SQ_EOT and flushes (port of <c>flip</c>/<c>sendEOT</c>).</summary>
     private void Flip()
     {
+        if (!_asf.IsConnected)
+            throw new IfxException("The connection was closed after an earlier communication error (-908).", -908);
         _out.WriteInt16((short)SqliMessage.Eot);
-        _out.Flush();
+        try
+        {
+            _out.Flush();
+        }
+        catch
+        {
+            _asf.Abort(); // part of the request may be on the wire
+            throw;
+        }
         _out.SetByteCountAtEot();
         _link.IncrementRoundTrips();
     }
@@ -2605,15 +2630,35 @@ internal sealed class SqliSession
         _pending = null;
         _diagnostics = null;
         OutParameterRoutine = null;
-        while (true)
-        {
-            var msg = (SqliMessage)_in.ReadInt16();
-            bool keepGoing = Dispatch(msg);
-            if (!keepGoing || msg == SqliMessage.Eot || msg == SqliMessage.Exit)
-                break;
-        }
+        ReceiveReply(null);
         if (_pending is not null)
             throw _pending;
+    }
+
+    // Reads one reply, calling onMessage after each message. A reply that could not be read to its end (a socket
+    // timeout, an unknown message) closes the connection: its remaining bytes would otherwise be taken for the
+    // reply to the next request.
+    private void ReceiveReply(Action<SqliMessage>? onMessage)
+    {
+        bool complete = false;
+        try
+        {
+            bool keepGoing = true;
+            while (keepGoing && !complete)
+            {
+                var msg = (SqliMessage)_in.ReadInt16();
+                keepGoing = Dispatch(msg);
+                complete = msg is SqliMessage.Eot or SqliMessage.Exit;
+                onMessage?.Invoke(msg);
+            }
+        }
+        finally
+        {
+            _clientFile?.Dispose();
+            _requestContinues = false;
+            if (!complete)
+                _asf.Abort();
+        }
     }
 
     // One handler per reply message the driver understands. A message with an unknown code cannot be skipped (its body
@@ -2673,9 +2718,22 @@ internal sealed class SqliSession
             case SqliMessage.XactStat:
                 ReceiveXactStat();
                 return true;
+            case SqliMessage.File when _requestContinues:
+                // Only when the text of the statement does not show it, e.g. LOTOFILE inside an SPL routine.
+                _pending = new IfxException(
+                    "A statement that reads or writes a client file must run on its own, not in a batch or as a single-row query (-408).",
+                    -408);
+                return false;
+            case SqliMessage.File:
+                _clientFile ??= new SqliClientFile(_in, _out);
+                _clientFile.Answer(_link.ClientFileAccess && !SelectOnly, Capabilities);
+                Flip();
+                return true;
             case SqliMessage.Err:
                 bool firstError = _pending is null;
                 ReceiveError();
+                if (_clientFile?.TakeError() is { } fileError && _pending is not null)
+                    _pending = fileError; // the server only repeats the errno it was given
                 // In a batch every row before the failing one has already answered with its SQ_DONE.
                 if (firstError && _pending is not null && _batchCounts is not null)
                     FailedRowIndex = _batchCounts.Count;
@@ -2940,12 +2998,13 @@ internal sealed class SqliSession
         ReceiveError();
     }
 
-    // Port of receiveXactstat: a transaction-state notification (3 shorts of detail).
+    // Port of receiveXactstat: the server reports that a transaction began or ended, however that was
+    // asked for -- by SQ_BEGIN, by BEGIN WORK as statement text, or inside an SPL routine.
     private void ReceiveXactStat()
     {
-        _in.ReadInt16();
-        _in.ReadInt16();
-        _in.ReadInt16();
+        _in.ReadInt16(); // event: 0 = begin, 1 = commit, 2 = rollback
+        _link.InServerTransaction = _in.ReadInt16() != 0; // new state
+        _in.ReadInt16(); // old state
     }
 
     // SQ_ERR: One opcode, three body shapes -- and the third one is why

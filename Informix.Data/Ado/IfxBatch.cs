@@ -229,7 +229,7 @@ public sealed class IfxBatch : DbBatch
                     throw ex;
                 }
                 handles[idx] = handle;
-                steps.Add(new SqliChainStep { Kind = SqliChainStepKind.Execute, StatementId = handle.StatementId, Binds = binds });
+                steps.Add(new SqliChainStep { Kind = SqliChainStepKind.Execute, Sql = sql, StatementId = handle.StatementId, Binds = binds });
             }
 
             outcome = session.ExecuteChain(steps);

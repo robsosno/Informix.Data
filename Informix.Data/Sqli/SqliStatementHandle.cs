@@ -33,6 +33,9 @@ internal sealed class SqliStatementHandle
     /// <summary>The parameter count this statement was prepared with (SQ_PREPARE's count word).</summary>
     public required int ParameterCount { get; init; }
 
+    /// <summary>See <see cref="SqliClientFile.IsUsedBy"/>.</summary>
+    public required bool UsesClientFile { get; init; }
+
     /// <summary>
     /// True when this statement produces a result set: a SELECT, or an EXECUTE
     /// PROCEDURE that describes output columns (port of <c>isResultSet</c>; mirrors

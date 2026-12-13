@@ -194,6 +194,7 @@ sealed class Informix.Data.IfxConnectionStringBuilder : System.Data.Common.DbCon
   .ctor()
   .ctor(String)
   String ToStringWithoutPassword()
+  prop Boolean ClientFileAccess get set
   prop Boolean DbLocaleDiscovery get set
   prop Boolean DelimitedIdentifiers get set
   prop Boolean Enlist get set

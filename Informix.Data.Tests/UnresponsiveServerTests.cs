@@ -13,7 +13,7 @@ public class UnresponsiveServerTests
 
     private static string ConnectionString(TcpListener listener) =>
         $"Host=127.0.0.1;Service={((IPEndPoint)listener.LocalEndpoint).Port};Server=ol_test;Database=db;User ID=usr;Password=pwd;" +
-        "Pooling=false;Login Timeout=1;DB Locale Discovery=false";
+        "Pooling=false;Login Timeout=3;DB Locale Discovery=false";
 
     private static TcpListener Listen()
     {
@@ -60,7 +60,7 @@ public class UnresponsiveServerTests
         await Task.Run(cn.Close).WaitAsync(Hang);
 
         // Longer than the login timeout, which no longer applies to an open connection.
-        Assert.InRange(watch.Elapsed.TotalSeconds, 3, 15);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 4, 15);
         (await server).Dispose();
     }
 

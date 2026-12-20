@@ -1048,7 +1048,7 @@ internal sealed class SqliSession
             Flip();
             ReceiveMessage();
         }
-        SendFetch(sendRetType: _rowNeedsWalk);
+        SendFetch(sendRetType: RowNeedsRetType);
 
         // SingleRow: nothing after the first tuple of this buffer can ever be read, so
         // SQ_CLOSE rides along in the same PDU as the fetch. The server executes one
@@ -1168,7 +1168,7 @@ internal sealed class SqliSession
 
         ResetTuples();
         SendStatementId();
-        if (_rowNeedsWalk)
+        if (RowNeedsRetType)
             SendRetType();
         _out.WriteInt16((short)SqliMessage.SFetch);
         _out.WriteInt16(direction);
@@ -1864,6 +1864,11 @@ internal sealed class SqliSession
             _out.WriteInt16(0);
         FetchMessagesSent++;
     }
+
+    // The first fetch announces its column types when the row is walked or has a DISTINCT column, even a
+    // fixed-width one (JDBC does the same: IfxResultSetMetaData.setTypeBooleanFields). Without it
+    // Informix 15.0.1.0 answers a DISTINCT column with garbage after the eight-byte SQ_PROTOCOLS vector.
+    private bool RowNeedsRetType => _rowNeedsWalk || _columns.Exists(c => c.IsDistinct);
 
     // SQ_RETTYPE announces the fetch column types. For an
     // extended/opaque type (code > 18, excluding BIGINT/BIGSERIAL) the type word is

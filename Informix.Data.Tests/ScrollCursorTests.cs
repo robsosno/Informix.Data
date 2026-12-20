@@ -308,6 +308,31 @@ public class ScrollCursorTests
     }
 
     [Fact]
+    public void Scroll_fetch_of_a_distinct_column_announces_its_types()
+    {
+        // As in a forward fetch: the row is fixed-width (DISTINCT over INT), but the fetch is typed.
+        byte[] script = SqliStatementKit.Join(
+            SqliStatementKit.DescribeFrame((short)SqliStatementType.Select, stmtId: 1, tupleSize: 4,
+                new SqliStatementKit.Col("v", unchecked((short)0x0802), 4, 0, ExtOwner: "root", ExtName: "myid")),
+            SqliStatementKit.DoneFrame(),
+            SqliStatementKit.EotFrame(),
+            OpenReply(),
+            ScrollRow(1, 42),
+            CloseRelease());
+
+        using var cn = SqliStatementKit.OpenConnection(script, out var duplex);
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "select v from t";
+        using var scroll = cmd.ExecuteScrollReader();
+        Assert.True(scroll.MoveFirst());
+
+        // SQ_RETTYPE, direction 1 (fetch), one column: INT, length 4; then SQ_SFETCH.
+        byte[] typedFetch = [0, 100, 0, 1, 0, 1, 0, 2, 0, 0, 0, 4, 0, 23];
+        Assert.True(duplex.Output.ToArray().AsSpan().IndexOf(typedFetch) >= 0,
+            "the scroll fetch did not announce its column types");
+    }
+
+    [Fact]
     public void HoldCursor_on_a_forward_reader_emits_sq_hold_before_sq_open()
     {
         // Forward-only reader path with HoldCursor: SQ_HOLD(43) precedes SQ_OPEN(6).

@@ -214,10 +214,12 @@ What the two servers checked live do with it:
 | 15.0.1.0 | `BDBE9FFE7FBFFFEFFF` — bits 69/70 set | the same | whatever the client asked for |
 
 > **Trap (the 8-byte vector against Informix 15).** With the 8-byte vector, 15.0.1.0
-> answers a fetch of a DISTINCT-type result column (even `0.04::percent` from
+> answers an **untyped** fetch of a DISTINCT-type result column (even `0.04::percent` from
 > `systables`) with a full fetch buffer of garbage and then stops answering on that
 > connection; the same requests after the 9-byte vector get correct tuples. This is why
-> the 9-byte vector is the default.
+> the 9-byte vector is the default. The driver now sends `SQ_RETTYPE` for DISTINCT columns
+> as JDBC does (§6), and with that typed fetch 15.0.1.0 returns correct tuples after either
+> vector (live-checked with a DISTINCT over DECIMAL, forward and scroll cursors).
 
 > **Trap (bits 69/70 are negotiated, not announced).** Informix 15.0.1.0 sets bits 69
 > and 70 in its reply even when the client sent the 8-byte vector — and then keeps the
@@ -331,6 +333,8 @@ trip opens the cursor *and* returns the first tuple buffer. **Variable-length ro
 (anything walked, §7.3) classically take two phases: receive the open reply, then send
 `SQ_RETTYPE(100) + SQ_NFETCH`. The `OPTOFC` option piggybacks that pair after SQ_OPEN
 for forward SELECTs and EXECUTE PROCEDURE cursors, saving the extra round trip.
+A fixed-width row with a **DISTINCT** column keeps the single round trip, but its first
+fetch is typed too: `SQ_OPEN + SQ_RETTYPE + SQ_NFETCH`, announcing the plain base type.
 
 **SQ_RETTYPE** announces the client's receive representation per column:
 `[type:int16]` + — for extended types (word > 18, except BIGINT/BIGSERIAL) —
@@ -386,7 +390,7 @@ The reply is one `SQ_DONE` per row — the per-row affected counts.
 ExecProc) before `SQ_OPEN`; the open returns no rows. Positioned fetch:
 
 ```
-SQ_ID + [SQ_RETTYPE if var-length] + SQ_SFETCH(23) + [direction:int16][index:int32] + bufSize
+SQ_ID + [SQ_RETTYPE if var-length or DISTINCT] + SQ_SFETCH(23) + [direction:int16][index:int32] + bufSize
 ```
 
 Direction codes actually used: NEXT=1, LAST=4, ABSOLUTE=6 (first/prev/relative are

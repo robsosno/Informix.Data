@@ -376,9 +376,7 @@ public sealed class IfxConnectionStringBuilder : DbConnectionStringBuilder
     /// the classic formats stay in use there.</para>
     ///
     /// <para>Set it to <c>false</c> to send the older eight-byte handshake and keep the
-    /// classic formats on every server version. Against Informix 15.0.1.0 that is not
-    /// recommended: the server returns a corrupt fetch reply for a result column of a
-    /// DISTINCT type to a client that did not ask for the wide formats.</para>
+    /// classic formats on every server version.</para>
     /// </summary>
     public bool LargeRowFormats
     {

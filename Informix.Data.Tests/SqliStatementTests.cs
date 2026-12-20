@@ -557,6 +557,42 @@ public class SqliQueryExecutionTests
         byte[] sent = duplex.Output.ToArray()[(int)beforeCommand..];
         Assert.Contains((byte)SqliMessage.RetType, sent);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Large Row Formats=false")]
+    public void A_distinct_column_announces_its_fetch_types_even_though_the_row_is_fixed_width(string? setting)
+    {
+        // DISTINCT over INT (0x0800 | Int): the tuple is a plain 4-byte int, so the row is not walked, yet
+        // the fetch must be typed as in JDBC - after the eight-byte handshake Informix 15.0.1.0 follows
+        // the tuple of an untyped one with buffer garbage.
+        byte[] script = SqliStatementKit.Join(
+            SqliStatementKit.DescribeFrame(
+                (short)SqliStatementType.Select, stmtId: 2, tupleSize: 4,
+                new SqliStatementKit.Col("v", (short)(0x0800 | (short)SqliTypeCode.Int), 4, 0,
+                    ExtendedId: 0x80f, ExtOwner: "root", ExtName: "percent")),
+            SqliStatementKit.DoneFrame(),
+            SqliStatementKit.EotFrame(),
+            SqliStatementKit.TupleFrame([0, 0, 0, 7]),
+            SqliStatementKit.CloseFrame(),
+            SqliStatementKit.EotFrame(),
+            SqliStatementKit.EotFrame());
+
+        using var cn = SqliStatementKit.OpenConnection(script, out var duplex, setting);
+        long beforeCommand = duplex.Output.Length;
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "select v from t";
+
+        using var reader = cmd.ExecuteReader();
+        Assert.True(reader.Read());
+        Assert.Equal(7, reader.GetInt32(0));
+        Assert.False(reader.Read());
+
+        // SQ_RETTYPE, direction 1 (fetch), one column: the base type INT without owner/name, length 4; then SQ_NFETCH.
+        byte[] typedFetch = [0, 100, 0, 1, 0, 1, 0, 2, 0, 0, 0, 4, 0, 9];
+        byte[] sent = duplex.Output.ToArray()[(int)beforeCommand..];
+        Assert.True(sent.AsSpan().IndexOf(typedFetch) >= 0, "the fetch did not announce its column types");
+    }
 }
 
 public class SqliNonQueryTests

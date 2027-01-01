@@ -114,10 +114,21 @@ settings are applied (handshake, PAM exchange, statement pipeline).
 > (live-verified 2026-09-14): it issues `SET TRANSACTION ISOLATION LEVEL …` right after
 > `SQ_BEGIN` instead of `SET ISOLATION`, and `SET TRANSACTION`'s characteristics last only
 > until the transaction ends — Commit or Rollback both restore whatever the session's own
-> level was before. `Snapshot` is the one exception: Informix's `SET TRANSACTION` has no LAST
+> level was before. There are two exceptions, `Snapshot` and a read-write `ReadUncommitted`
+> (next paragraph). For `Snapshot`, Informix's `SET TRANSACTION` has no LAST
 > COMMITTED equivalent, so `BeginTransaction(Snapshot)` still issues `SET ISOLATION TO
 > COMMITTED READ LAST COMMITTED` and that **does** leak onto the session after the transaction
 > ends, the same as IBM's own drivers.
+>
+> **`BeginTransaction(ReadUncommitted)` in a read-write transaction** sends `SET ISOLATION TO
+> DIRTY READ`. `SET TRANSACTION` cannot be used: Informix forbids `READ WRITE` together with
+> `READ UNCOMMITTED` (-875), and on 15.0.1.0 `READ UNCOMMITTED` alone makes the transaction
+> read-only, so every write fails with -878 (live-verified 2027-01-01). `DIRTY READ` therefore
+> **stays on the session** after the transaction ends, also on a pooled physical connection, as
+> with IBM's own drivers. If later work needs another level, name it in `BeginTransaction(…)`,
+> or pin one with the `Isolation Level` keyword, which is re-applied on every `Open()`. The
+> same applies to a `TransactionScope` with `ReadUncommitted`. A read-only transaction sends
+> `SET TRANSACTION READ ONLY, ISOLATION LEVEL READ UNCOMMITTED` and leaves nothing behind.
 >
 > **`Snapshot` combined with a read-only transaction** (`Read Only=true` or
 > `isReadOnly: true`) sends both statements — `SET ISOLATION TO COMMITTED READ LAST

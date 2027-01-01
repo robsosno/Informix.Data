@@ -450,14 +450,14 @@ public sealed class IfxConnection : DbConnection, ICloneable
     }
 
     // Applies a transaction's isolation level and access mode right after SQ_BEGIN, via
-    // SET TRANSACTION where Informix has an ANSI equivalent (everything but Snapshot) and
-    // SET ISOLATION otherwise -- see InformixDataSetTransactionPrompt.md §2.1 for the full
+    // SET TRANSACTION where it can express the combination (everything but Snapshot and a
+    // read-write ReadUncommitted) and SET ISOLATION otherwise -- see InformixDataSetTransactionPrompt.md §2.1 for the full
     // table and the live-verified rationale. ValidateIsolationLevel has already ruled out
     // Chaos by the time this runs.
     //
     // SET TRANSACTION's characteristics last only until the transaction ends (live-verified:
-    // §5 P3) -- unlike SET ISOLATION, which leaks onto the session -- so, Snapshot aside,
-    // BeginTransaction no longer leaves any level behind after Commit/Rollback.
+    // §5 P3) -- unlike SET ISOLATION, which leaks onto the session -- so, those two cases
+    // aside, BeginTransaction leaves no level behind after Commit/Rollback.
     // SQ_BEGIN has already opened the transaction when its characteristics are applied. If that
     // statement fails (the server rejects the level, the statement is interrupted, ...), nothing
     // on the client owns the transaction yet -- no IfxTransaction, no enlistment -- so it would
@@ -504,6 +504,17 @@ public sealed class IfxConnection : DbConnection, ICloneable
             ExecuteOnFreeSession("SET ISOLATION TO COMMITTED READ LAST COMMITTED");
             if (readOnly)
                 ExecuteOnFreeSession("SET TRANSACTION READ ONLY");
+            return;
+        }
+
+        if (level == IsolationLevel.ReadUncommitted && !readOnly)
+        {
+            // Informix forbids READ WRITE with READ UNCOMMITTED in SET TRANSACTION (-875), and on
+            // 15.0.1.0 READ UNCOMMITTED alone makes the transaction read-only (-878 on every
+            // write). SET ISOLATION has no access mode, so DIRTY READ leaves the transaction
+            // writable. Like Snapshot above, the level stays on the session after the transaction
+            // ends, as with IBM's own drivers; it is deliberately not restored.
+            ExecuteOnFreeSession("SET ISOLATION TO DIRTY READ");
             return;
         }
 

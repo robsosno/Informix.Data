@@ -186,6 +186,60 @@ public class ReadOnlyTests
         tx.Commit();
     }
 
+    // SET TRANSACTION cannot combine READ UNCOMMITTED with READ WRITE (-875), and on IDS 15 the level
+    // alone makes every write fail with -878. SET ISOLATION has no access mode.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("Read Only=true", true)] // the explicit isReadOnly: false overrides the keyword
+    public void ReadUncommitted_read_write_sends_SET_ISOLATION(string options, bool passReadOnlyFalse)
+    {
+        // Nothing is scripted after the end of the transaction: restoring a level would fail.
+        byte[] script = SqliStatementKit.Join(BeginReply(), SetTransactionReply(), EndReply());
+        using var cn = SqliStatementKit.OpenConnection(script, out var duplex, options);
+
+        using var tx = passReadOnlyFalse
+            ? cn.BeginTransaction(IsolationLevel.ReadUncommitted, isReadOnly: false)
+            : cn.BeginTransaction(IsolationLevel.ReadUncommitted);
+
+        Assert.False(tx.IsReadOnly);
+        tx.Commit();
+        string sent = Sent(duplex);
+        Assert.Contains("SET ISOLATION TO DIRTY READ", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("SET TRANSACTION", sent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadUncommitted_read_only_still_sends_a_single_SET_TRANSACTION()
+    {
+        byte[] script = SqliStatementKit.Join(BeginReply(), SetTransactionReply(), EndReply());
+        using var cn = SqliStatementKit.OpenConnection(script, out var duplex);
+
+        using var tx = cn.BeginTransaction(IsolationLevel.ReadUncommitted, isReadOnly: true);
+
+        string sent = Sent(duplex);
+        Assert.Contains("SET TRANSACTION READ ONLY, ISOLATION LEVEL READ UNCOMMITTED", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("SET ISOLATION", sent, StringComparison.Ordinal);
+        tx.Commit();
+    }
+
+    [Fact]
+    public void Enlisted_ReadUncommitted_scope_sends_SET_ISOLATION()
+    {
+        byte[] script = SqliStatementKit.Join(BeginReply(), SetTransactionReply(), EndReply());
+
+        DuplexStream duplex;
+        var options = new STx.TransactionOptions { IsolationLevel = STx.IsolationLevel.ReadUncommitted };
+        using (var scope = new STx.TransactionScope(STx.TransactionScopeOption.Required, options))
+        {
+            using (var cn = SqliStatementKit.OpenConnection(script, out duplex)) { }
+            scope.Complete();
+        }
+
+        string sent = Encoding.Latin1.GetString(duplex.Output.ToArray());
+        Assert.Contains("SET ISOLATION TO DIRTY READ", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("SET TRANSACTION", sent, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void After_a_rejected_BeginTransaction_the_connection_has_no_active_transaction()
     {

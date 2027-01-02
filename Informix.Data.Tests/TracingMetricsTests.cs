@@ -165,6 +165,7 @@ public class TracingMetricsTests
         var ended = Assert.Single(stopped);
         Assert.Equal(ActivityStatusCode.Error, ended.Status);
         Assert.Equal("-206", ended.GetTagItem("error.type"));   // no SQLSTATE on the wire -> sqlcode
+        Assert.Null(ended.GetTagItem("db.response.status_code"));
         Assert.Contains(ended.Events, e => e.Name == "exception");
     }
 

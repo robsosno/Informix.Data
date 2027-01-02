@@ -16,7 +16,7 @@ public sealed class IfxLoadException : IfxException
         : base(BuildMessage(ref row, column, error),
             (error as IfxException)?.IfxSqlCode ?? (error is IOException ? -908 : 0),
             (error as IfxException)?.IsamCode ?? 0,
-            (error as IfxException)?.SqlState,
+            (error as IfxException)?.ServerSqlState,
             error)
     {
         Row = row;

@@ -875,6 +875,33 @@ The path is one of the machine the program runs on; a relative one starts at its
   the statement text: in a batch or with `ExecuteScalar` it may fail with -408 and break the connection.
 * `Client File Access=false` turns all this off; so does `Select Only`.
 
+### 4.21 SQLSTATE — `IfxException.SqlState`
+
+The server sends a SQLSTATE only with DataBlade and user-defined routine errors. For every other
+error the driver derives it from the SQLCODE, as the IBM drivers do. `IfxSqlState` names the values:
+
+```csharp
+catch (DbException e) when (e.SqlState == IfxSqlState.TableNotFound)   // "42S02"
+```
+
+- It is filled in both `IfxException.SqlState` and `Errors[i].SQLState`. The ODBC, CSDK and DRDA
+  providers fill only the latter, so `DbException.SqlState` is `null` there.
+- The values are those of IBM Informix ODBC (and so of the CSDK provider), `HY000` for a SQLCODE with
+  no specific one, except:
+
+  | SQLCODE | IBM ODBC | Informix.Data |
+  |---|---|---|
+  | -306, -472, -1214, -1215, -1222, -22283 | `HY019` | `22003` numeric value out of range |
+  | -259, -262, -276, -285, -400, -586 | `07005` | `24000` invalid cursor state |
+  | -840, -841 | `42S00` | `42000` syntax error or access violation |
+
+- Coming from IBM JDBC or DRDA: those report ODBC 2 or Informix values, for example `42000` for a
+  missing table, `S0001` for an existing one, and `IX000` where this driver says `HY000`.
+- An error without a SQLCODE has a `null` SQLSTATE. To tell errors apart precisely, use `IfxSqlCode`;
+  the `error.type` tag in traces and metrics keeps the SQLCODE too.
+
+---
+
 ## 5. Quick reference — old knob → new home
 
 | What you did before | Now |

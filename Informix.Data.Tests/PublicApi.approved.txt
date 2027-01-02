@@ -722,6 +722,50 @@ enum Informix.Data.IfxSmartLOBWhence
   Begin = 0
   Current = 1
   End = 2
+static class Informix.Data.IfxSqlState []
+  const field String CardinalityViolation
+  const field String ColumnAlreadyExists
+  const field String ColumnNotFound
+  const field String ConnectionDoesNotExist
+  const field String ConnectionFailure
+  const field String ConnectionNameInUse
+  const field String ConnectionRejected
+  const field String CursorSpecificationCannotBeExecuted
+  const field String DateTimeFieldOverflow
+  const field String DependentPrivilegesExist
+  const field String DisconnectError
+  const field String DivisionByZero
+  const field String GeneralError
+  const field String IndexAlreadyExists
+  const field String IndexNotFound
+  const field String IndicatorVariableRequired
+  const field String InsertValueListMismatch
+  const field String IntegrityConstraintViolation
+  const field String InvalidAuthorization
+  const field String InvalidCharacterValueForCast
+  const field String InvalidConnectionName
+  const field String InvalidCursorName
+  const field String InvalidCursorState
+  const field String InvalidDescriptorName
+  const field String InvalidEscapeCharacter
+  const field String InvalidEscapeSequence
+  const field String InvalidTransactionState
+  const field String MemoryAllocationError
+  const field String MultipleServerTransactions
+  const field String NoData
+  const field String NotACursorSpecification
+  const field String NumericValueOutOfRange
+  const field String OperationCanceled
+  const field String RestrictedDataTypeViolation
+  const field String StringDataRightTruncation
+  const field String SyntaxErrorOrAccessViolation
+  const field String TableAlreadyExists
+  const field String TableNotFound
+  const field String TransactionRollback
+  const field String TrimError
+  const field String UnterminatedString
+  const field String WithCheckOptionViolation
+  const field String WrongParameterCount
 static class Informix.Data.IfxTextConvert []
   static Boolean TryFormatBigInt(Nullable`1, Span`1, Int32&, Int32)
   static Boolean TryFormatDecimal(IfxDecimal, Span`1, Int32, IfxTextFormat)

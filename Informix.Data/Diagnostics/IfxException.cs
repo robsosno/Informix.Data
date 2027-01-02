@@ -15,15 +15,24 @@ public class IfxException : DbException
     /// <summary>The underlying ISAM/OS error code when the server supplied one; 0 otherwise.</summary>
     public int IsamCode { get; }
 
-    /// <summary>The five-character SQLSTATE, when known.</summary>
+    /// <summary>
+    /// The five-character SQLSTATE: the server's own where it sent one, otherwise the one
+    /// <see cref="IfxSqlState"/> gives for <see cref="IfxSqlCode"/>. <see langword="null"/>
+    /// only for an error without a SQLCODE.
+    /// </summary>
     public override string? SqlState { get; }
+
+    // The SQLSTATE given with the error rather than derived from the SQLCODE. Telemetry needs the
+    // difference: a derived one says less than the SQLCODE it came from.
+    internal string? ServerSqlState { get; }
 
     public IfxException(string message, int sqlCode = 0, int isamCode = 0, string? sqlState = null, Exception? inner = null)
         : base(message, inner)
     {
         IfxSqlCode = sqlCode;
         IsamCode = isamCode;
-        SqlState = sqlState;
+        ServerSqlState = string.IsNullOrEmpty(sqlState) ? null : sqlState;
+        SqlState = ServerSqlState ?? IfxSqlState.FromSqlCode(sqlCode);
     }
 
     /// <summary><see cref="System.Runtime.InteropServices.ExternalException.ErrorCode"/> surfaces the Informix SQLCODE.</summary>

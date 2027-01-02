@@ -138,16 +138,16 @@ internal static class IfxActivitySource
 
     /// <summary>
     /// Marks a span failed: adds the exception event, tags <c>error.type</c> and (for an
-    /// <see cref="IfxException"/> carrying a SQLSTATE) <c>db.response.status_code</c>,
+    /// <see cref="IfxException"/> whose SQLSTATE the server sent) <c>db.response.status_code</c>,
     /// sets status Error, and disposes it.
     /// </summary>
     internal static void SetException(Activity activity, Exception exception)
     {
         activity.AddException(exception);
 
-        // A server error's SQLSTATE is the db.response.status_code (the driver has no
-        // sqlcode→description table, so the SQLSTATE is the best status code we can give).
-        if (exception is IfxException { SqlState: { Length: > 0 } sqlState })
+        // Only a SQLSTATE the server sent is the db.response.status_code; one derived from
+        // the sqlcode adds nothing to error.type, which then carries the sqlcode itself.
+        if (exception is IfxException { ServerSqlState: { } sqlState })
             activity.SetTag("db.response.status_code", sqlState);
         activity.SetTag("error.type", ErrorType(exception));
 
@@ -157,12 +157,13 @@ internal static class IfxActivitySource
 
     /// <summary>
     /// The <c>error.type</c> for a failure: an <see cref="IfxException"/>'s SQLSTATE when
-    /// it carries one, else its sqlcode; any other exception's full type name. Shared by
-    /// the trace <c>error.type</c> tag and the <c>db.client.operation.failed</c> metric.
+    /// the server sent one, else its sqlcode (a derived SQLSTATE would merge
+    /// distinct errors); any other exception's full type name. Shared by the trace
+    /// <c>error.type</c> tag and the <c>db.client.operation.failed</c> metric.
     /// </summary>
     internal static string ErrorType(Exception exception) => exception switch
     {
-        IfxException { SqlState: { Length: > 0 } sqlState } => sqlState,
+        IfxException { ServerSqlState: { } sqlState } => sqlState,
         IfxException ifx => ifx.IfxSqlCode.ToString(CultureInfo.InvariantCulture),
         _ => exception.GetType().FullName ?? exception.GetType().Name,
     };

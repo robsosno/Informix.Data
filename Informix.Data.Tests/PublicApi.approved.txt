@@ -746,6 +746,7 @@ static class Informix.Data.IfxSqlState []
   const field String InvalidConnectionName
   const field String InvalidCursorName
   const field String InvalidCursorState
+  const field String InvalidDateTimeFormat
   const field String InvalidDescriptorName
   const field String InvalidEscapeCharacter
   const field String InvalidEscapeSequence
@@ -757,6 +758,7 @@ static class Informix.Data.IfxSqlState []
   const field String NumericValueOutOfRange
   const field String OperationCanceled
   const field String RestrictedDataTypeViolation
+  const field String SerializationFailure
   const field String StringDataRightTruncation
   const field String SyntaxErrorOrAccessViolation
   const field String TableAlreadyExists

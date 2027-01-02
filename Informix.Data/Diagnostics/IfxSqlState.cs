@@ -1,7 +1,7 @@
 ﻿namespace Informix.Data;
 
 /// <summary>
-/// The SQLSTATE values <see cref="IfxException.SqlState"/> carries for an Informix SQLCODE.
+/// The SQLSTATE values <see cref="IfxException.SqlState"/> carries for an Informix error.
 /// </summary>
 /// <remarks>
 /// The server sends a SQLSTATE only with the errors of DataBlade modules and user-defined routines;
@@ -12,8 +12,12 @@
 /// not <c>07005</c>. IBM's ODBC 2 table and its JDBC driver have these values as well;</item>
 /// <item>-840 and -841 are <c>42000</c>: IBM's <c>42S00</c> is not an ODBC SQLSTATE.</item>
 /// </list>
+/// Two values are additions, for errors IBM leaves at <c>HY000</c> or at the SQLSTATE of the statement
+/// that failed: <c>40001</c> for a deadlock and <c>22007</c> for a string that is no valid date.
+/// <para>
 /// A server error may carry a value that is not listed here. Several SQLCODEs share one SQLSTATE, so
 /// <see cref="IfxException.IfxSqlCode"/> stays the more precise of the two.
+/// </para>
 /// </remarks>
 public static class IfxSqlState
 {
@@ -65,6 +69,9 @@ public static class IfxSqlState
     /// <summary>A numeric value is out of range.</summary>
     public const string NumericValueOutOfRange = "22003";
 
+    /// <summary>A string is not a valid date, or a date format is invalid.</summary>
+    public const string InvalidDateTimeFormat = "22007";
+
     /// <summary>A datetime or interval field overflowed.</summary>
     public const string DateTimeFieldOverflow = "22008";
 
@@ -113,6 +120,12 @@ public static class IfxSqlState
     /// <summary>The transaction was rolled back.</summary>
     public const string TransactionRollback = "40000";
 
+    /// <summary>
+    /// The server detected a deadlock (ISAM -143). It fails only the statement: roll the transaction
+    /// back before running it again.
+    /// </summary>
+    public const string SerializationFailure = "40001";
+
     /// <summary>Syntax error or access rule violation.</summary>
     public const string SyntaxErrorOrAccessViolation = "42000";
 
@@ -146,8 +159,17 @@ public static class IfxSqlState
     /// <summary>The statement was interrupted, for example by a command timeout.</summary>
     public const string OperationCanceled = "HY008";
 
-    /// <summary>The SQLSTATE for a SQLCODE; <see langword="null"/> for 0, which is no Informix error.</summary>
-    internal static string? FromSqlCode(int sqlCode) => sqlCode switch
+    private const int Deadlock = -143;
+
+    /// <summary>The SQLSTATE for an error; <see langword="null"/> for SQLCODE 0, which is no Informix error.</summary>
+    /// <remarks>
+    /// A deadlock is usually reported as the ISAM code of whatever SQLCODE the statement failed with
+    /// (-243, -244, -346, ...), so there the ISAM code decides.
+    /// </remarks>
+    internal static string? FromCodes(int sqlCode, int isamCode) =>
+        isamCode == Deadlock ? SerializationFailure : FromSqlCode(sqlCode);
+
+    private static string? FromSqlCode(int sqlCode) => sqlCode switch
     {
         0 => null,
         100 => NoData,
@@ -167,6 +189,7 @@ public static class IfxSqlState
         -467 => IndicatorVariableRequired,
         -306 or -472 or -1214 or -1215 or -1222 or -1226 or -22283 =>
             NumericValueOutOfRange,
+        -1204 or -1205 or -1206 or -1209 or -1212 or -1218 or -1233 => InvalidDateTimeFormat,
         -1260 or -1261 or -1262 or -1263 or -1264 or -1265 or -1266 or -1267 or -1268 =>
             DateTimeFieldOverflow,
         -1202 => DivisionByZero,
@@ -185,6 +208,7 @@ public static class IfxSqlState
         -471 => InvalidDescriptorName,
         -290 or -507 or -598 => InvalidCursorName,
         -699 => TransactionRollback,
+        Deadlock => SerializationFailure,
         -201 or -272 or -273 or -274 or -275 or -382 or -410 or -481 or -483 or -840 or
             -841 or -886 => SyntaxErrorOrAccessViolation,
         -310 => TableAlreadyExists,

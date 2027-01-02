@@ -894,6 +894,12 @@ catch (DbException e) when (e.SqlState == IfxSqlState.TableNotFound)   // "42S02
   | -306, -472, -1214, -1215, -1222, -22283 | `HY019` | `22003` numeric value out of range |
   | -259, -262, -276, -285, -400, -586 | `07005` | `24000` invalid cursor state |
   | -840, -841 | `42S00` | `42000` syntax error or access violation |
+  | any, with ISAM -143 | that of the SQLCODE, mostly `HY000` | `40001` serialization failure: a deadlock |
+  | -1204, -1205, -1206, -1209, -1212, -1218, -1233 | `HY000` | `22007` invalid datetime format |
+
+- On `40001` roll the transaction back and run it again; the server fails only the statement and leaves
+  the transaction open. A lock held by another session (ISAM -107, -113, -144, -154) is not a
+  deadlock and has no SQLSTATE of its own. `IsTransient` is true for both.
 
 - Coming from IBM JDBC or DRDA: those report ODBC 2 or Informix values, for example `42000` for a
   missing table, `S0001` for an existing one, and `IX000` where this driver says `HY000`.

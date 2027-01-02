@@ -23,6 +23,15 @@ public class SqlStateTests
     [InlineData(-400, "24000")]
     [InlineData(-260, "07005")]
     [InlineData(-840, "42000")]
+    // Additions to IBM's table, which has no entry for these.
+    [InlineData(-143, "40001")]
+    [InlineData(-1204, "22007")]
+    [InlineData(-1205, "22007")]
+    [InlineData(-1206, "22007")]
+    [InlineData(-1209, "22007")]
+    [InlineData(-1212, "22007")]
+    [InlineData(-1218, "22007")]
+    [InlineData(-1233, "22007")]
     // Not in any table.
     [InlineData(-329, "HY000")]
     [InlineData(-79716, "HY000")]
@@ -37,6 +46,26 @@ public class SqlStateTests
     [Fact]
     public void Error_without_a_sqlcode_has_no_sqlstate() =>
         Assert.Null(new IfxException("boom").SqlState);
+
+    [Theory]
+    [InlineData(-244, -143, "40001")]
+    [InlineData(-346, -143, "40001")]
+    [InlineData(-206, -143, "40001")]   // also where the SQLCODE has a SQLSTATE of its own
+    // A lock held by another session is no deadlock.
+    [InlineData(-244, -107, "HY000")]
+    [InlineData(-244, -144, "HY000")]
+    [InlineData(-244, -154, "HY000")]
+    public void Deadlock_is_recognised_by_its_isam_code(int sqlCode, int isamCode, string expected)
+    {
+        var ex = new IfxException("boom", sqlCode, isamCode);
+
+        Assert.Equal(expected, ex.SqlState);
+        Assert.Equal(sqlCode.ToString(), IfxActivitySource.ErrorType(ex));
+    }
+
+    [Fact]
+    public void Sqlstate_from_the_server_wins_over_a_deadlock() =>
+        Assert.Equal("UBD01", new IfxException("boom", -937, -143, "UBD01").SqlState);
 
     [Fact]
     public void Sqlstate_from_the_server_wins() =>

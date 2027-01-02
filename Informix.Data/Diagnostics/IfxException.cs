@@ -17,8 +17,8 @@ public class IfxException : DbException
 
     /// <summary>
     /// The five-character SQLSTATE: the server's own where it sent one, otherwise the one
-    /// <see cref="IfxSqlState"/> gives for <see cref="IfxSqlCode"/>. <see langword="null"/>
-    /// only for an error without a SQLCODE.
+    /// <see cref="IfxSqlState"/> gives for <see cref="IfxSqlCode"/>, or for a deadlock reported
+    /// in <see cref="IsamCode"/>. <see langword="null"/> only for an error without a SQLCODE.
     /// </summary>
     public override string? SqlState { get; }
 
@@ -32,7 +32,7 @@ public class IfxException : DbException
         IfxSqlCode = sqlCode;
         IsamCode = isamCode;
         ServerSqlState = string.IsNullOrEmpty(sqlState) ? null : sqlState;
-        SqlState = ServerSqlState ?? IfxSqlState.FromSqlCode(sqlCode);
+        SqlState = ServerSqlState ?? IfxSqlState.FromCodes(sqlCode, isamCode);
     }
 
     /// <summary><see cref="System.Runtime.InteropServices.ExternalException.ErrorCode"/> surfaces the Informix SQLCODE.</summary>
